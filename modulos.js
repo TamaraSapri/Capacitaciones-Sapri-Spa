@@ -21,7 +21,7 @@ function seleccionarGrupo(porCC){
 $('#grupo').onclick=()=>seleccionarGrupo(false);$('#grupoCC').onclick=()=>seleccionarGrupo(true);
 const login=$('#loginForm');
 login.insertAdjacentHTML('beforeend','<details><summary>Primer ingreso y otras opciones</summary><button id="enlace" type="button">Ingresar por enlace al correo</button> <button id="crear" type="button">Crear mi contraseña de trabajador</button></details>');
-function modo(m){setMode(m);$('#passwordField').hidden=false;login.password.required=true;$('#loginBtn').textContent='Ingresar';$('#crear').hidden=m==='admin';$('#loginPanel p').textContent=m==='admin'?'Ingresa con tu cuenta administradora o solicita un enlace a tu correo.':'Usa el correo SAPRI que habilitó la administradora.'}
+function modo(m){setMode(m);$('#passwordField').hidden=false;login.password.required=true;$('#loginBtn').textContent=m==='admin'?'Ingresar a administración':'Ingresar';$('.caja h2').textContent=m==='admin'?'Acceso de administración':'Ingresa a tu cuenta';notice('',false,'#loginMsg');$('#crear').hidden=m==='admin';$('#loginPanel p').textContent=m==='admin'?'Ingresa con tu cuenta administradora o solicita un enlace a tu correo.':'Usa el correo SAPRI que habilitó la administradora.'}
 $('#workerTab').onclick=()=>modo('worker');$('#adminTab').onclick=()=>modo('admin');modo('worker');$('#loginPanel p').textContent='Ingresa con tu correo SAPRI y tu contraseña.';
 async function autenticar(tipo){
  const email=login.email.value.trim().toLowerCase(),password=login.password.value,redirect=location.origin+location.pathname;
