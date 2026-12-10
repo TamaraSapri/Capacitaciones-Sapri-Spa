@@ -21,18 +21,29 @@ function seleccionarGrupo(porCC){
 $('#grupo').onclick=()=>seleccionarGrupo(false);$('#grupoCC').onclick=()=>seleccionarGrupo(true);
 const login=$('#loginForm');
 login.insertAdjacentHTML('beforeend','<details><summary>Primer ingreso y otras opciones</summary><button id="enlace" type="button">Ingresar por enlace al correo</button> <button id="crear" type="button">Crear mi contraseña de trabajador</button></details>');
-function modo(m){setMode(m);$('#passwordField').hidden=false;login.password.required=true;$('#loginBtn').textContent=m==='admin'?'Ingresar a administración':'Ingresar';$('.caja h2').textContent=m==='admin'?'Acceso de administración':'Ingresa a tu cuenta';notice('',false,'#loginMsg');$('#crear').hidden=m==='admin';$('#loginPanel p').textContent=m==='admin'?'Ingresa con tu cuenta administradora o solicita un enlace a tu correo.':'Usa el correo SAPRI que habilitó la administradora.'}
-$('#workerTab').onclick=()=>modo('worker');$('#adminTab').onclick=()=>modo('admin');modo('worker');$('#loginPanel p').textContent='Ingresa con tu correo SAPRI y tu contraseña.';
+function modo(m){sessionStorage.setItem("cap-vista",m);setMode(m);$('#passwordField').hidden=false;login.password.required=true;$('#loginBtn').textContent=m==='admin'?'Ingresar a administración':'Ingresar';$('.caja h2').textContent=m==='admin'?'Acceso de administración':'Ingresa a tu cuenta';notice('',false,'#loginMsg');$('#crear').hidden=m==='admin';$('#loginPanel p').textContent=m==='admin'?'Ingresa con tu cuenta administradora o solicita un enlace a tu correo.':'Usa el correo SAPRI que habilitó la administradora.'}
+$('#workerTab').onclick=()=>modo('worker');$('#adminTab').onclick=()=>modo('admin');modo(sessionStorage.getItem('cap-vista')==='admin'?'admin':'worker');
 async function autenticar(tipo){
  const email=login.email.value.trim().toLowerCase(),password=login.password.value,redirect=location.origin+location.pathname;
- try{if(!/^[^@\s]+@sapri\.cl$/.test(email))throw Error('Ingresa tu correo SAPRI.');let r;
- if(tipo==='enlace')r=await sb.auth.signInWithOtp({email,options:{shouldCreateUser:mode==='worker',emailRedirectTo:redirect}});
- else if(tipo==='crear')r=await sb.auth.signUp({email,password,options:{emailRedirectTo:redirect}});
- else r=await sb.auth.signInWithPassword({email,password});
- if(r.error)throw r.error;
- if(r.data.session){await enter();return}
- notice('Revisa tu correo SAPRI para continuar.',false,'#loginMsg');
- }catch(e){notice(/rate limit/i.test(e.message)?'Se alcanzó el límite de envíos. Puedes seguir entrando con tu contraseña.':e.message==='Invalid login credentials'?'Verifica tu contraseña o usa Ingresar por enlace al correo.':e.message,true,'#loginMsg')}
+ const botones=[...login.querySelectorAll('button')];
+ if(botones.some(b=>b.disabled))return;
+ botones.forEach(b=>b.disabled=true);
+ let fase='Acceso con contraseña';
+ try{
+  if(!/^[^@\s]+@sapri\.cl$/.test(email))throw Error('Ingresa tu correo SAPRI.');
+  let r;
+  if(tipo==='enlace'){fase='Envío del enlace';r=await sb.auth.signInWithOtp({email,options:{shouldCreateUser:mode==='worker',emailRedirectTo:redirect}})}
+  else if(tipo==='crear'){fase='Creación de cuenta';r=await sb.auth.signUp({email,password,options:{emailRedirectTo:redirect}})}
+  else r=await sb.auth.signInWithPassword({email,password});
+  if(r.error)throw r.error;
+  if(r.data.session){fase='Cuenta autenticada · carga del panel';await enter();return}
+  notice('Revisa tu correo SAPRI para continuar.',false,'#loginMsg');
+ }catch(e){
+  let mensaje=e.message||'No se recibió respuesta.';
+  if(e.code==='invalid_credentials')mensaje='Supabase rechazó el correo o la contraseña ingresados.';
+  if(e.status===429)mensaje=tipo==='enlace'?'Supabase limitó temporalmente el envío de correos.':'Supabase limitó temporalmente esta solicitud.';
+  notice(fase+' — '+mensaje+(e.code?' ('+e.code+')':''),true,'#loginMsg');
+ }finally{botones.forEach(b=>b.disabled=false)}
 }
 login.onsubmit=e=>{e.preventDefault();autenticar('clave')};$('#crear').onclick=()=>{if(login.reportValidity())autenticar('crear')};$('#enlace').onclick=()=>autenticar('enlace');
 const originalLearn=window.openLearn;
@@ -78,6 +89,12 @@ window.printProof=async id=>{
  secciones.push('<section><h2>Intento '+t.numero+' · '+dato(t.resultado)+' · '+dato(t.porcentaje)+'%</h2><p>'+dato(p.nombre||t.firma_nombre)+' · RUT '+dato(p.rut)+' · '+dato(p.cargo)+' · '+dato(p.correo)+'</p><p>Proyecto '+dato(pr.nombre)+' · CC '+dato(pr.centro_costo)+'</p><p>'+dato(c.titulo)+' · Procedimiento '+dato(c.procedimiento_nombre)+' · Código '+dato(c.codigo)+' · Versión '+dato(c.revision)+'</p><p>Asignado por '+dato(ev.asigno)+' el '+dato(ev.fecha||a.fecha_asignacion)+' · Evaluación enviada el '+fecha(t.enviado_en)+'</p><ol>'+qs.map(q=>{const opt=t.respuestas.find(r=>r.id===q.id)?.respuesta;return '<li>'+dato(q.texto)+'<br>Respuesta: '+dato(q.opciones?.[opt])+'</li>'}).join('')+'</ol><p>'+dato(ev.declaracion||'Declaración de toma de conocimiento registrada')+'</p><p>'+dato(t.firma_nombre)+' · '+fecha(ev.firma_en)+'</p>'+firma+'<p>Registro '+dato(t.id)+'</p></section>');
  }
  w.document.write('<!doctype html><meta charset="utf-8"><title>Comprobante SAPRI</title><style>body{font:15px system-ui;max-width:800px;margin:32px auto}section{border-top:1px solid #888}li,img{break-inside:avoid}@media print{button{display:none}}</style><h1>Comprobante de capacitación SAPRI</h1><p>Finalización: '+fecha(a.completado_en)+'</p>'+secciones.join('')+'<h2>Seguimiento</h2>'+reviews.filter(r=>r.asignacion_id===id).map(r=>'<p>'+fecha(r.creado_en)+' · '+dato(r.tipo)+' · '+dato(r.comentario)+' · '+dato(r.accion)+'</p>').join('')+'<button onclick="print()">Descargar / guardar como PDF</button>');w.document.close()
+};
+$('#cambiarVista').onclick=async e=>{
+ const b=e.currentTarget,anterior=mode;b.disabled=true;
+ try{modo(mode==='admin'?'worker':'admin');await enter()}
+ catch(err){modo(anterior);notice(err.message,true)}
+ finally{b.disabled=false}
 };
 init();
 
