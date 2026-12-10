@@ -76,19 +76,33 @@ $('#quizForm').onsubmit=async e=>{
  const answers=c.preguntas.map(q=>({id:q.id,respuesta:f.get('q_'+q.id)}));const {data,error}=await sb.rpc('gp_cap_enviar_intento',{p_asignacion:a.id,p_respuestas:answers,p_firma_nombre:a.firmante,p_firma_ruta:a.firma_previa,p_inicio:startTime});if(error)throw error;$('#learnDialog').hidePopover();await enter();alert(data.resultado+' · '+data.porcentaje+'%');
  }catch(err){notice(err.message,true,'#result')}finally{b.disabled=false}
 };
+function actualizarAmbito(){
+ const f=$('#courseForm'),sel=f.elements.proyectoCurso,mostrar=f.elements.ambito.value==='Proyecto';
+ $('#ambitoProyecto').hidden=!mostrar;sel.disabled=!mostrar;sel.required=mostrar;
+ const elegido=sel.value;sel.replaceChildren(new Option('Selecciona un proyecto',''));
+ for(const p of ctx?.proyectos||[])sel.add(new Option([p.nombre,p.centro_costo].filter(Boolean).join(' · '),p.id));
+ sel.value=elegido;
+}
+$('#courseForm').elements.ambito.onchange=actualizarAmbito;
+$('#courseDialog').addEventListener('beforetoggle',e=>{if(e.newState==='open')actualizarAmbito()});
 window.printProof=async id=>{
- const a=assignments.find(row=>row.id===id),hist=attempts.filter(t=>t.asignacion_id===id).sort((x,y)=>x.numero-y.numero);
- if(!hist.length)return alert('Aún no hay una evaluación enviada.');
- const w=window.open('','_blank');if(!w)return alert('Permite abrir la ventana del comprobante.');
- const dato=(v)=>esc(v??'Sin registro');const fecha=v=>v?new Date(v).toLocaleString('es-CL'):'Sin registro';
- const secciones=[];
- for(const t of hist){
- const ev=t.evidencia||{},p=ev.persona||{},c=ev.curso||course(a.capacitacion_id),pr=ev.proyecto||{},qs=ev.preguntas||c.preguntas;
- let firma='Firma digitalizada sin archivo disponible';
- if(t.firma_ruta){const r=await sb.storage.from('gp-capacitaciones').createSignedUrl(t.firma_ruta,600);if(!r.error)firma='<img alt="Firma del trabajador" width="240" src="'+esc(r.data.signedUrl)+'">'}
- secciones.push('<section><h2>Intento '+t.numero+' · '+dato(t.resultado)+' · '+dato(t.porcentaje)+'%</h2><p>'+dato(p.nombre||t.firma_nombre)+' · RUT '+dato(p.rut)+' · '+dato(p.cargo)+' · '+dato(p.correo)+'</p><p>Proyecto '+dato(pr.nombre)+' · CC '+dato(pr.centro_costo)+'</p><p>'+dato(c.titulo)+' · Procedimiento '+dato(c.procedimiento_nombre)+' · Código '+dato(c.codigo)+' · Versión '+dato(c.revision)+'</p><p>Asignado por '+dato(ev.asigno)+' el '+dato(ev.fecha||a.fecha_asignacion)+' · Evaluación enviada el '+fecha(t.enviado_en)+'</p><ol>'+qs.map(q=>{const opt=t.respuestas.find(r=>r.id===q.id)?.respuesta;return '<li>'+dato(q.texto)+'<br>Respuesta: '+dato(q.opciones?.[opt])+'</li>'}).join('')+'</ol><p>'+dato(ev.declaracion||'Declaración de toma de conocimiento registrada')+'</p><p>'+dato(t.firma_nombre)+' · '+fecha(ev.firma_en)+'</p>'+firma+'<p>Registro '+dato(t.id)+'</p></section>');
- }
- w.document.write('<!doctype html><meta charset="utf-8"><title>Comprobante SAPRI</title><style>body{font:15px system-ui;max-width:800px;margin:32px auto}section{border-top:1px solid #888}li,img{break-inside:avoid}@media print{button{display:none}}</style><h1>Comprobante de capacitación SAPRI</h1><p>Finalización: '+fecha(a.completado_en)+'</p>'+secciones.join('')+'<h2>Seguimiento</h2>'+reviews.filter(r=>r.asignacion_id===id).map(r=>'<p>'+fecha(r.creado_en)+' · '+dato(r.tipo)+' · '+dato(r.comentario)+' · '+dato(r.accion)+'</p>').join('')+'<button onclick="print()">Descargar / guardar como PDF</button>');w.document.close()
+ const a=assignments.find(x=>x.id===id);
+ const t=attempts.filter(x=>x.asignacion_id===id).sort((x,y)=>y.numero-x.numero)[0];
+ if(!a||!t)return alert('El documento estará disponible cuando se envíe la evaluación.');
+ const w=window.open('','_blank');if(!w)return alert('Permite abrir la ventana del certificado.');
+ try{
+ const ev=t.evidencia||{},p=ev.persona||{},c=ev.curso||course(a.capacitacion_id),pr=ev.proyecto||{};
+ const aprobado=t.resultado==='Aprobada'&&a.estado==='Aprobada';
+ const titulo=aprobado?'Certificado de capacitación':'Constancia de participación';
+ const logo=new URL('sapri-logo.png',location.href).href;
+ const fecha=v=>v?new Date(v).toLocaleDateString('es-CL',{timeZone:'America/Santiago',year:'numeric',month:'long',day:'numeric'}):'';
+ let firma='';
+ if(t.firma_ruta){const r=await sb.storage.from('gp-capacitaciones').createSignedUrl(t.firma_ruta,600);
+ if(r.error)throw Error('No se pudo recuperar la firma. Actualiza el portal y vuelve a abrir el documento.');
+ firma='<img class="firma" alt="Firma del participante" src="'+esc(r.data.signedUrl)+'">'}
+ const datos=[['RUT',p.rut],['Cargo',p.cargo],['Ámbito',c.ambito],['Proyecto / CC',[pr.nombre,pr.centro_costo].filter(Boolean).join(' · ')],['Procedimiento',[c.codigo,c.revision?'Rev. '+c.revision:''].filter(Boolean).join(' · ')],['Resultado',t.resultado+' · '+t.porcentaje+'%']];
+ w.document.open();w.document.write(`<!doctype html><html lang="es"><meta charset="utf-8"><title>${esc(titulo)} SAPRI</title><style>@page{size:A4 landscape;margin:10mm}*{box-sizing:border-box}body{font:14px Arial,sans-serif;color:#202020;margin:0}.hoja{border:1px solid #c9c9c3;border-top:10px solid #efb900;padding:8mm 12mm;max-width:277mm;margin:auto}header,footer{display:flex;align-items:center;justify-content:space-between;gap:24px}header img{width:64px}header b{letter-spacing:.13em}h1{font:38px Georgia,serif;margin:18px 0}h2{font:32px Georgia,serif;margin:7px 0}h3{font-size:21px;margin:7px 0}p{margin:8px 0}.datos{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;border-block:1px solid #d2d2c9;padding:12px 0;margin:16px 0}.campo small,footer small{display:block;color:#575752;margin-bottom:3px}.firma{width:155px;height:54px;object-fit:contain}footer{align-items:flex-end}.registro{font:11px monospace}button{display:block;margin:15px auto;padding:10px 20px}@media print{button{display:none}.hoja{break-inside:avoid}*{print-color-adjust:exact}}</style><main class="hoja"><header><img src="${esc(logo)}" alt="SAPRI"><b>CAPACITACIONES SAPRI</b></header><h1>${titulo}</h1><p>SAPRI deja constancia de que</p><h2>${esc(p.nombre||t.firma_nombre)}</h2><p>${aprobado?'completó y aprobó':'participó en'} la siguiente actividad:</p><h3>${esc(c.titulo)}</h3><p>Evaluación del ${esc(fecha(t.enviado_en))}</p><div class="datos">${datos.filter(x=>x[1]).map(([k,v])=>'<div class="campo"><small>'+esc(k)+'</small><b>'+esc(v)+'</b></div>').join('')}</div><footer><div>${firma}<small>${firma?'Firma del trabajador':'Nombre registrado'}</small>${esc(t.firma_nombre)}</div><div><small>Folio del registro</small><span class="registro">${esc(t.id)}</span></div></footer></main><button onclick="print()">Guardar como PDF</button></html>`);w.document.close();
+ }catch(e){w.close();alert(e.message)}
 };
 $('#cambiarVista').onclick=async e=>{
  const b=e.currentTarget,anterior=mode;b.disabled=true;
