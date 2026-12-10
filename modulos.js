@@ -1,0 +1,82 @@
+const fechaLocal = () => new Date().toLocaleDateString('sv-SE');
+const vencida = a => a.estado !== 'Aprobada' && a.fecha_limite && a.fecha_limite < fechaLocal();
+const enFechas = a => (!$('#desde').value || a.fecha_asignacion >= $('#desde').value) && (!$('#hasta').value || a.fecha_asignacion <= $('#hasta').value);
+function filasExcel(){
+ const q=$('#search').value.toLowerCase(), estado=$('#fStatus').value, proyecto=$('#fProject').value;
+ return assignments.filter(a=>enFechas(a)&&(!proyecto||a.proyecto_id===proyecto)&&(!estado||estado===a.estado||(estado==='Vencida'&&vencida(a)))&&[pname(a.persona_id),course(a.capacitacion_id)?.titulo].join(' ').toLowerCase().includes(q));
+}
+function urlSegura(s){if(!s)return '';const u=new URL(s);if(u.protocol!=='https:')throw Error('Usa un enlace HTTPS.');return u.href}
+$('#masModulo').onclick=()=>{
+ const d=document.createElement('fieldset');d.innerHTML='<label>Nombre del módulo<input required></label><label>Contenido e instrucciones<textarea required></textarea></label><label>Video o material complementario (enlace)<input type="url"></label><button type="button">Quitar módulo</button>';d.querySelector('button').onclick=()=>d.remove();$('#modulos').append(d);
+};
+function leerModulos(){return Array.from($('#modulos').children,d=>({titulo:d.querySelector('input').value,texto:d.querySelector('textarea').value,url:urlSegura(d.querySelector('[type=url]').value)}))}
+$('#alta').onsubmit=async e=>{
+ e.preventDefault();const f=new FormData(e.target),b=e.submitter;b.disabled=true;
+ try{const {error}=await sb.rpc('cap_alta',{nombre_p:f.get('nombre'),correo_p:f.get('correo'),rut_p:f.get('rut'),cargo_p:f.get('cargo'),proyecto_p:f.get('proyecto'),cc_p:f.get('cc')});if(error)throw error;await enter();e.target.reset();notice('Trabajador habilitado para asignaciones.')}catch(err){notice(err.message,true)}finally{b.disabled=false}
+};
+function seleccionarGrupo(porCC){
+ const id=$('[name=project]').value, pr=ctx.proyectos.find(p=>p.id===id);if(!pr)return alert('Selecciona primero un proyecto o centro de costo.');
+ for(const opt of $('[name=people]').options){const persona=ctx.trabajadores.find(p=>p.id===opt.value),grupo=ctx.proyectos.find(p=>p.id===persona?.proyecto_id);opt.selected=porCC?!!pr.centro_costo&&grupo?.centro_costo===pr.centro_costo:grupo?.id===id}
+}
+$('#grupo').onclick=()=>seleccionarGrupo(false);$('#grupoCC').onclick=()=>seleccionarGrupo(true);
+const login=$('#loginForm');
+login.insertAdjacentHTML('beforeend',' <button id="enlace" type="button">Ingresar por enlace al correo</button> <button id="crear" type="button">Primer ingreso con contraseña</button>');
+function modo(m){setMode(m);$('#passwordField').hidden=false;login.password.required=true;$('#loginBtn').textContent='Ingresar';$('#crear').hidden=m==='admin';$('#loginPanel p').textContent=m==='admin'?'Ingresa con tu cuenta administradora o solicita un enlace a tu correo.':'Usa el correo SAPRI que habilitó la administradora.'}
+$('#workerTab').onclick=()=>modo('worker');$('#adminTab').onclick=()=>modo('admin');modo('worker');
+async function autenticar(tipo){
+ const email=login.email.value.trim().toLowerCase(),password=login.password.value,redirect=location.origin+location.pathname;
+ try{if(!/^[^@\s]+@sapri\.cl$/.test(email))throw Error('Ingresa tu correo SAPRI.');let r;
+ if(tipo==='enlace')r=await sb.auth.signInWithOtp({email,options:{shouldCreateUser:mode==='worker',emailRedirectTo:redirect}});
+ else if(tipo==='crear')r=await sb.auth.signUp({email,password,options:{emailRedirectTo:redirect}});
+ else r=await sb.auth.signInWithPassword({email,password});
+ if(r.error)throw r.error;
+ if(r.data.session){await enter();return}
+ notice('Revisa tu correo SAPRI para continuar.',false,'#loginMsg');
+ }catch(e){notice(e.message==='Invalid login credentials'?'Verifica tu contraseña o usa Ingresar por enlace al correo.':e.message,true,'#loginMsg')}
+}
+login.onsubmit=e=>{e.preventDefault();autenticar('clave')};$('#crear').onclick=()=>{if(login.reportValidity())autenticar('crear')};$('#enlace').onclick=()=>autenticar('enlace');
+const originalLearn=window.openLearn;
+window.openLearn=async id=>{
+ try{await originalLearn(id);await pintarPaso()}catch(e){notice(e.message,true,'#result')}
+};
+const declaracion='Declaro haber recibido, revisado y comprendido el material de esta capacitación.';
+async function pintarPaso(){
+ const a=active,c=course(a.capacitacion_id),mods=c.modulos||[],n=mods.length+1,i=a.avance||0,fin=a.estado==='Aprobada';
+ const m=$('#material'),quiz=$('#quizForm');quiz.hidden=true;
+ const paso=(i===0?'Material inicial':i<=mods.length?mods[i-1].titulo:i===n?'Firma de difusión':'Evaluación final');
+ m.insertAdjacentHTML('afterbegin','<h3>'+esc(fin?'Capacitación aprobada':'Etapa '+(i+1)+' de '+(n+2)+' · '+paso)+'</h3>');
+ if(fin){m.innerHTML='<h3>Capacitación aprobada</h3>';return}
+ if(i>0)m.innerHTML='<h3>Etapa '+(i+1)+' de '+(n+2)+' · '+esc(paso)+'</h3>';
+ if(i>0&&i<n){const mod=mods[i-1];m.insertAdjacentHTML('beforeend','<p>'+esc(mod.texto)+'</p>'+(mod.url?'<a target="_blank" rel="noopener" href="'+esc(urlSegura(mod.url))+'">Abrir material del módulo</a>':''))}
+ if(i<n){m.insertAdjacentHTML('beforeend','<p><button id="siguiente" class="primary">Confirmar revisión y continuar</button></p>');$('#siguiente').onclick=e=>avanzar(e.currentTarget);return}
+ quiz.reset();quiz.hidden=false;
+ for(const child of quiz.children)child.hidden=i===n?child.id==='quiz'||child.tagName==='H3':!['quiz'].includes(child.id)&&child.tagName!=='H3'&&!child.classList.contains('actions');
+ quiz.querySelector('[type=checkbox]').required=i===n;quiz.signatureName.required=i===n;
+ for(const input of $('#quiz').querySelectorAll('input'))input.required=i>n;
+ $('#clearSignature').hidden=i!==n;quiz.querySelector('button.primary').textContent=i===n?'Firmar difusión y continuar':'Enviar evaluación';
+ if(i===n){quiz.querySelector('.notice').textContent=declaracion;clearSignature()}
+}
+async function avanzar(b,firma=null,nombre=null){
+ b.disabled=true;try{const id=active.id;const {error}=await sb.rpc('cap_avanzar',{asig:id,paso:active.avance,firma,nombre});if(error)throw error;$('#learnDialog').hidePopover();await enter();await openLearn(id)}catch(e){notice(e.message,true,'#result')}finally{b.disabled=false}
+}
+$('#quizForm').onsubmit=async e=>{
+ e.preventDefault();const a=active,c=course(a.capacitacion_id),b=e.submitter,f=new FormData(e.target);b.disabled=true;
+ try{if(a.avance===1+c.modulos.length){if(!signatureDirty)throw Error('Firma antes de continuar.');const blob=await new Promise(ok=>canvas.toBlob(ok,'image/png'));const path='firmas/'+ctx.me.id+'/'+crypto.randomUUID()+'.png';const up=await sb.storage.from('gp-capacitaciones').upload(path,blob,{contentType:'image/png'});if(up.error)throw up.error;await avanzar(b,path,f.get('signatureName'));return}
+ const answers=c.preguntas.map(q=>({id:q.id,respuesta:f.get('q_'+q.id)}));const {data,error}=await sb.rpc('gp_cap_enviar_intento',{p_asignacion:a.id,p_respuestas:answers,p_firma_nombre:a.firmante,p_firma_ruta:a.firma_previa,p_inicio:startTime});if(error)throw error;$('#learnDialog').hidePopover();await enter();alert(data.resultado+' · '+data.porcentaje+'%');
+ }catch(err){notice(err.message,true,'#result')}finally{b.disabled=false}
+};
+window.printProof=async id=>{
+ const a=assignments.find(row=>row.id===id),hist=attempts.filter(t=>t.asignacion_id===id).sort((x,y)=>x.numero-y.numero);
+ if(!hist.length)return alert('Aún no hay una evaluación enviada.');
+ const w=window.open('','_blank');if(!w)return alert('Permite abrir la ventana del comprobante.');
+ const dato=(v)=>esc(v??'Sin registro');const fecha=v=>v?new Date(v).toLocaleString('es-CL'):'Sin registro';
+ const secciones=[];
+ for(const t of hist){
+ const ev=t.evidencia||{},p=ev.persona||{},c=ev.curso||course(a.capacitacion_id),pr=ev.proyecto||{},qs=ev.preguntas||c.preguntas;
+ let firma='Firma digitalizada sin archivo disponible';
+ if(t.firma_ruta){const r=await sb.storage.from('gp-capacitaciones').createSignedUrl(t.firma_ruta,600);if(!r.error)firma='<img alt="Firma del trabajador" width="240" src="'+esc(r.data.signedUrl)+'">'}
+ secciones.push('<section><h2>Intento '+t.numero+' · '+dato(t.resultado)+' · '+dato(t.porcentaje)+'%</h2><p>'+dato(p.nombre||t.firma_nombre)+' · RUT '+dato(p.rut)+' · '+dato(p.cargo)+' · '+dato(p.correo)+'</p><p>Proyecto '+dato(pr.nombre)+' · CC '+dato(pr.centro_costo)+'</p><p>'+dato(c.titulo)+' · Procedimiento '+dato(c.procedimiento_nombre)+' · Código '+dato(c.codigo)+' · Versión '+dato(c.revision)+'</p><p>Asignado por '+dato(ev.asigno)+' el '+dato(ev.fecha||a.fecha_asignacion)+' · Evaluación enviada el '+fecha(t.enviado_en)+'</p><ol>'+qs.map(q=>{const opt=t.respuestas.find(r=>r.id===q.id)?.respuesta;return '<li>'+dato(q.texto)+'<br>Respuesta: '+dato(q.opciones?.[opt])+'</li>'}).join('')+'</ol><p>'+dato(ev.declaracion||'Declaración de toma de conocimiento registrada')+'</p><p>'+dato(t.firma_nombre)+' · '+fecha(ev.firma_en)+'</p>'+firma+'<p>Registro '+dato(t.id)+'</p></section>');
+ }
+ w.document.write('<!doctype html><meta charset="utf-8"><title>Comprobante SAPRI</title><style>body{font:15px system-ui;max-width:800px;margin:32px auto}section{border-top:1px solid #888}li,img{break-inside:avoid}@media print{button{display:none}}</style><h1>Comprobante de capacitación SAPRI</h1><p>Finalización: '+fecha(a.completado_en)+'</p>'+secciones.join('')+'<h2>Seguimiento</h2>'+reviews.filter(r=>r.asignacion_id===id).map(r=>'<p>'+fecha(r.creado_en)+' · '+dato(r.tipo)+' · '+dato(r.comentario)+' · '+dato(r.accion)+'</p>').join('')+'<button onclick="print()">Descargar / guardar como PDF</button>');w.document.close()
+};
+init();
