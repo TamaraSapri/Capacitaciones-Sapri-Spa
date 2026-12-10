@@ -20,9 +20,9 @@ function seleccionarGrupo(porCC){
 }
 $('#grupo').onclick=()=>seleccionarGrupo(false);$('#grupoCC').onclick=()=>seleccionarGrupo(true);
 const login=$('#loginForm');
-login.insertAdjacentHTML('beforeend',' <button id="enlace" type="button">Ingresar por enlace al correo</button> <button id="crear" type="button">Primer ingreso con contraseña</button>');
+login.insertAdjacentHTML('beforeend','<details><summary>Primer ingreso y otras opciones</summary><button id="enlace" type="button">Ingresar por enlace al correo</button> <button id="crear" type="button">Crear mi contraseña de trabajador</button></details>');
 function modo(m){setMode(m);$('#passwordField').hidden=false;login.password.required=true;$('#loginBtn').textContent='Ingresar';$('#crear').hidden=m==='admin';$('#loginPanel p').textContent=m==='admin'?'Ingresa con tu cuenta administradora o solicita un enlace a tu correo.':'Usa el correo SAPRI que habilitó la administradora.'}
-$('#workerTab').onclick=()=>modo('worker');$('#adminTab').onclick=()=>modo('admin');modo('worker');
+$('#workerTab').onclick=()=>modo('worker');$('#adminTab').onclick=()=>modo('admin');modo('worker');$('#loginPanel p').textContent='Ingresa con tu correo SAPRI y tu contraseña.';
 async function autenticar(tipo){
  const email=login.email.value.trim().toLowerCase(),password=login.password.value,redirect=location.origin+location.pathname;
  try{if(!/^[^@\s]+@sapri\.cl$/.test(email))throw Error('Ingresa tu correo SAPRI.');let r;
@@ -32,7 +32,7 @@ async function autenticar(tipo){
  if(r.error)throw r.error;
  if(r.data.session){await enter();return}
  notice('Revisa tu correo SAPRI para continuar.',false,'#loginMsg');
- }catch(e){notice(e.message==='Invalid login credentials'?'Verifica tu contraseña o usa Ingresar por enlace al correo.':e.message,true,'#loginMsg')}
+ }catch(e){notice(/rate limit/i.test(e.message)?'Se alcanzó el límite de envíos. Puedes seguir entrando con tu contraseña.':e.message==='Invalid login credentials'?'Verifica tu contraseña o usa Ingresar por enlace al correo.':e.message,true,'#loginMsg')}
 }
 login.onsubmit=e=>{e.preventDefault();autenticar('clave')};$('#crear').onclick=()=>{if(login.reportValidity())autenticar('crear')};$('#enlace').onclick=()=>autenticar('enlace');
 const originalLearn=window.openLearn;
