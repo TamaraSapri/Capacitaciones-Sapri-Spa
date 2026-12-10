@@ -80,3 +80,36 @@ window.printProof=async id=>{
  w.document.write('<!doctype html><meta charset="utf-8"><title>Comprobante SAPRI</title><style>body{font:15px system-ui;max-width:800px;margin:32px auto}section{border-top:1px solid #888}li,img{break-inside:avoid}@media print{button{display:none}}</style><h1>Comprobante de capacitación SAPRI</h1><p>Finalización: '+fecha(a.completado_en)+'</p>'+secciones.join('')+'<h2>Seguimiento</h2>'+reviews.filter(r=>r.asignacion_id===id).map(r=>'<p>'+fecha(r.creado_en)+' · '+dato(r.tipo)+' · '+dato(r.comentario)+' · '+dato(r.accion)+'</p>').join('')+'<button onclick="print()">Descargar / guardar como PDF</button>');w.document.close()
 };
 init();
+
+$('#miClave').onsubmit=async e=>{
+ e.preventDefault();
+ const form=e.target,button=e.submitter,msg=$('#claveMsg');
+ if(form.clave.value!==form.confirma.value){msg.textContent='Las contraseñas deben coincidir.';return}
+ button.disabled=true;
+ try{
+  const {error}=await sb.auth.updateUser({password:form.clave.value});
+  if(error)throw error;
+  form.reset();msg.textContent='Contraseña guardada. Puedes usarla en tu próximo ingreso.';
+ }catch(err){msg.textContent=err.message}finally{button.disabled=false}
+};
+window.asistencia=async id=>{
+ if(!ctx?.admin)return;
+ const w=window.open('','_blank');
+ if(!w)return alert('Permite abrir ventanas para ver el registro.');
+ w.document.write('<p>Preparando registro de asistencia…</p>');w.document.close();
+ try{
+  const rows=assignments.filter(a=>a.capacitacion_id===id);
+  if(!rows.length){w.close();alert('Primero asigna la capacitación a los trabajadores.');return}
+  const c=course(id),detalle=[];
+  for(const a of rows){
+   const intentos=attempts.filter(i=>i.asignacion_id===a.id);
+   const t=intentos[0],persona=ctx.trabajadores.find(p=>p.id===a.persona_id)||{};
+   const path=a.firma_previa||t?.firma_ruta;
+   let firma='Pendiente de firma';
+   if(path){const {data,error}=await sb.storage.from('gp-capacitaciones').createSignedUrl(path,600);firma=error?'Firma registrada · imagen no disponible':'<img alt="Firma" width="100" src="'+esc(data.signedUrl)+'">'}
+   const fecha=a.firmado_en||t?.evidencia?.firma_en||t?.enviado_en;
+   detalle.push('<tr>'+[persona.nombre||t?.firma_nombre,persona.correo,project(a.proyecto_id),a.fecha_asignacion,fecha?new Date(fecha).toLocaleString('es-CL'):'Pendiente',a.estado,t?t.porcentaje+'%':'—'].map(v=>'<td>'+esc(v)+'</td>').join('')+'<td>'+firma+'</td></tr>');
+  }
+  w.document.open();w.document.write('<!doctype html><meta charset="utf-8"><title>Registro de asistencia SAPRI</title><style>body{font:14px system-ui;color:#232323}table{border-collapse:collapse;width:100%}td,th{padding:6px;border:1px solid #bbb;text-align:left}tr{break-inside:avoid}@page{size:A4 landscape}@media print{button{display:none}}</style><img width="140" src="'+esc(new URL('sapri-logo.png',location.href).href)+'"><h1>Registro de asistencia y difusión</h1><h2>'+esc(c.titulo)+'</h2><p>Código '+esc(c.codigo||'—')+' · Revisión '+esc(c.revision||'—')+'</p><table><thead><tr>'+['Trabajador','Correo','Proyecto / CC','Asignación','Última firma registrada','Estado actual','Último resultado','Firma'].map(v=>'<th>'+v+'</th>').join('')+'</tr></thead><tbody>'+detalle.join('')+'</tbody></table><p>La fecha de firma acredita la declaración de revisión del material.</p><button onclick="print()">Guardar como PDF</button>');w.document.close();
+ }catch(err){w.close();alert(err.message)}
+};
