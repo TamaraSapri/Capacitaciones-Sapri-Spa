@@ -144,3 +144,40 @@ window.asistencia=async id=>{
   w.document.open();w.document.write('<!doctype html><meta charset="utf-8"><title>Registro de asistencia SAPRI</title><style>body{font:14px system-ui;color:#232323}table{border-collapse:collapse;width:100%}td,th{padding:6px;border:1px solid #bbb;text-align:left}tr{break-inside:avoid}@page{size:A4 landscape}@media print{button{display:none}}</style><img width="140" src="'+esc(new URL('sapri-logo.png',location.href).href)+'"><h1>Registro de asistencia y difusión</h1><h2>'+esc(c.titulo)+'</h2><p>Código '+esc(c.codigo||'—')+' · Revisión '+esc(c.revision||'—')+'</p><table><thead><tr>'+['Trabajador','Correo','Proyecto / CC','Asignación','Última firma registrada','Estado actual','Último resultado','Firma'].map(v=>'<th>'+v+'</th>').join('')+'</tr></thead><tbody>'+detalle.join('')+'</tbody></table><p>La fecha de firma acredita la declaración de revisión del material.</p><button onclick="print()">Guardar como PDF</button>');w.document.close();
  }catch(err){w.close();alert(err.message)}
 };
+
+const abrirSeguimiento=openReview;
+window.openReview=id=>{
+ if(!ctx?.admin||mode!=='admin')return;
+ abrirSeguimiento(id);
+ const lista=attempts.filter(i=>i.asignacion_id===id);
+ if(!lista.length)return;
+ const area=$('#answerReview');
+ area.innerHTML='<label>Evaluación a revisar<select id="intentoPrivado"></select></label><div id="detallePrivado" aria-live="polite"></div><button type="button" class="secondary" id="pdfPrivado" disabled>Guardar evaluación en PDF</button>';
+ const sel=$('#intentoPrivado'),detalle=$('#detallePrivado'),btn=$('#pdfPrivado');
+ lista.forEach(i=>sel.add(new Option('Intento '+i.numero+' · '+i.resultado+' · '+i.porcentaje+'%',i.id)));
+ async function cargar(){
+  const elegido=sel.value,t=lista.find(i=>i.id===elegido),persona=t.evidencia?.persona?.nombre||pname(active.persona_id),curso=t.evidencia?.curso?.titulo||course(active.capacitacion_id).titulo;
+  btn.disabled=true;detalle.textContent='Cargando evaluación…';
+  try{
+   const {data,error}=await sb.rpc('cap_prueba_privada',{p_intento:elegido});
+   if(elegido!==sel.value||!detalle.isConnected)return;
+   if(error)throw error;
+   const filas=data.preguntas.map((q,k)=>{
+    const resp=data.respuestas.find(r=>r.id===q.id)?.respuesta;
+    const tieneClave=data.pauta_archivada&&q.correcta!=null;
+    const resultado=tieneClave?(resp===q.correcta?'Correcta':'Requiere refuerzo'):'Sin pauta histórica';
+    return '<tr><td>'+esc(k+1)+'. '+esc(q.texto)+'</td><td>'+esc(q.opciones?.[resp]||resp||'Sin respuesta')+'</td><td>'+esc(tieneClave?q.opciones?.[q.correcta]||q.correcta:'—')+'</td><td>'+esc(resultado)+'</td></tr>';
+   }).join('');
+   const info='<p>'+esc(persona)+' · '+esc(curso)+'</p><p>Intento '+esc(t.numero)+' · '+esc(new Date(t.enviado_en).toLocaleString('es-CL'))+' · '+esc(t.resultado)+' · '+esc(t.porcentaje)+'% ('+esc(t.correctas)+' de '+esc(t.total)+')</p>';
+   const tabla='<table><thead><tr><th>Pregunta</th><th>Respuesta del trabajador</th><th>Respuesta esperada</th><th>Revisión</th></tr></thead><tbody>'+filas+'</tbody></table>';
+   const nota=data.pauta_archivada?'':'<p>Intento anterior a la incorporación de la pauta histórica. Se muestran las respuestas disponibles y el resultado original.</p>';
+   detalle.innerHTML=info+tabla+nota;btn.disabled=false;
+   btn.onclick=()=>{
+    if(!ctx?.admin||mode!=='admin')return;
+    const w=window.open('','_blank');if(!w)return alert('Permite abrir el informe para guardarlo como PDF.');
+    w.document.write('<!doctype html><html lang="es"><meta charset="utf-8"><title>Evaluación interna SAPRI</title><style>@page{size:A4;margin:16mm}body{font:14px Arial;color:#212121}header{border-bottom:5px solid #ffc400}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:8px;text-align:left}tr{break-inside:avoid}th{background:#fff4ba}@media print{button{display:none}}</style><header><b>SAPRI · Uso interno de Administración</b><h1>Revisión de evaluación</h1></header>'+info+tabla+nota+'<p>Folio '+esc(t.id)+'</p><button onclick="print()">Guardar como PDF</button></html>');w.document.close();
+   };
+  }catch(e){if(sel.value===elegido)detalle.textContent=e.message}
+ }
+ sel.onchange=cargar;cargar();
+};
